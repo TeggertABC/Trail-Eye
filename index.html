@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wegblick</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#12303a">
+<style>
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+:root{--ink:#12303a;--paper:#fbfbf2;--route:#e6127f;--sea:#bfe3ee}
+html,body{margin:0;height:100%}
+body{background:var(--paper);color:var(--ink);font:17px/1.5 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+button,.pick{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;padding:10px 18px;border:2px solid var(--ink);border-radius:12px;background:transparent;color:var(--ink);font:inherit;font-weight:600;line-height:1.2;cursor:pointer;touch-action:manipulation}
+button.main{background:var(--route);border-color:var(--route);color:#fff}
+button:disabled{opacity:.4}
+button:focus-visible,.pick:focus-within{outline:3px solid #0a7ea4;outline-offset:2px}
+
+/* Startseite */
+#home{min-height:100%;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+#home>svg{display:block;width:100%;height:34vh;background:var(--sea)}
+#home main{max-width:520px;margin:auto;padding:20px 20px 0;display:grid;gap:12px}
+h1{font-size:38px;line-height:1.05;margin:0}
+p{margin:0}
+.pick input{position:absolute;opacity:0;width:1px;height:1px}
+#info{padding:12px 14px;background:#fff;border-radius:12px}
+#warn{padding:12px 14px;background:#ffe3e3;color:#7a0b0b;border-radius:12px}
+small{font-size:14px;line-height:1.45;display:block}
+
+/* Kameraansicht */
+#ar{position:fixed;inset:0;background:#24424c;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;color:#fff}
+#ar video,#ar canvas{position:absolute;inset:0;width:100%;height:100%}
+#ar video{object-fit:cover}
+#top{position:absolute;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none}
+#hud{background:#0c2027d9;border-radius:12px;padding:8px 14px}
+#big{font-size:22px;font-weight:700;line-height:1.25}
+#sub{font-size:14px}
+#radar{position:static!important;width:104px!important;height:104px!important;flex:none}
+#msg{position:absolute;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));display:grid;gap:6px;pointer-events:none}
+#msg div{background:#0c2027e6;border-radius:10px;padding:8px 12px;font-size:15px;line-height:1.35}
+#bar{position:absolute;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+#bar button{min-height:52px;padding:4px;border:0;background:#0c2027e6;color:#fff;font-size:14px}
+#set{position:absolute;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));background:#0c2027f2;border-radius:12px;padding:14px;display:grid;gap:8px;font-size:15px}
+#set input{width:100%;height:36px;accent-color:var(--route)}
+</style>
+</head>
+<body>
+
+<div id="home">
+  <svg viewBox="0 0 400 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <path d="M0 130 70 62l38 34 62-72 74 84 40-36 116 78v110H0z" fill="#7fa9b5"/>
+    <path d="M0 160q80-50 170-18t230-22v130H0z" fill="#5d8f63"/>
+    <path d="M0 200q120-46 220-14t180-20v80H0z" fill="#3f7048"/>
+    <path d="M176 246C150 214 262 204 232 184S150 168 188 146s60-18 48-38" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round"/>
+    <path d="M176 246C150 214 262 204 232 184S150 168 188 146s60-18 48-38" fill="none" stroke="#e6127f" stroke-width="8" stroke-linecap="round"/>
+  </svg>
+  <main>
+    <h1>Wegblick</h1>
+    <p>Zeigt deine GPX-Route als Linie im Kamerabild.</p>
+    <div id="warn" hidden></div>
+    <div id="info" hidden></div>
+    <button class="main" id="go" hidden>Kamera starten</button>
+    <label class="pick"><span id="pickText">GPX-Datei wählen</span><input type="file" id="file"></label>
+    <button id="rev" hidden>Laufrichtung umkehren</button>
+    <button id="test">Mit Testlinie ausprobieren</button>
+    <small>Die Testlinie führt 300 m von dir weg, in deine Blickrichtung. Route und Standort bleiben auf deinem Gerät. Bleib stehen, wenn du auf den Bildschirm schaust: Die Linie ist nur ungefähr und zeigt keine Gefahren.</small>
+  </main>
+</div>
+
+<div id="ar" hidden>
+  <video id="cam" playsinline muted autoplay></video>
+  <canvas id="view"></canvas>
+  <div id="top">
+    <div id="hud"><div id="big">Suche Standort …</div><div id="sub"></div></div>
+    <canvas id="radar"></canvas>
+  </div>
+  <div id="msg"></div>
+  <div id="set" hidden>
+    <label for="fov">Bildwinkel: <b id="fovText"></b></label>
+    <input type="range" id="fov" min="45" max="85" step="1">
+    <span>Wandert die Linie beim Schwenken schneller als die Landschaft, Bildwinkel vergrößern. Wandert sie langsamer, verkleinern.</span>
+  </div>
+  <div id="bar">
+    <button id="back">Zurück</button>
+    <button id="range"></button>
+    <button id="north">Neu ein&shy;norden</button>
+    <button id="opt">Bild&shy;winkel</button>
+  </div>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const rad = Math.PI / 180, EARTH = 6371008.8, EYE = 1.6;
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch {} }
+};
+const fmt = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1).replace('.', ',') + ' km';
+const wrap = d => ((d + 540) % 360 + 360) % 360 - 180;
+
+/* ---------- Route ---------- */
+// route.pts: {x: Ost, y: Nord, z: Höhe, s: Strecke ab Start}, alles in Metern
+let raw = null, route = null, testMode = false;
+
+function parseGpx(text){
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('Die Datei ist keine lesbare GPX-Datei.');
+  let els = [...doc.getElementsByTagNameNS('*', 'trkpt')];
+  if (!els.length) els = [...doc.getElementsByTagNameNS('*', 'rtept')];
+  const pts = els.map(e => {
+    const h = e.getElementsByTagNameNS('*', 'ele')[0];
+    return [parseFloat(e.getAttribute('lat')), parseFloat(e.getAttribute('lon')), h ? parseFloat(h.textContent) : NaN];
+  }).filter(p => isFinite(p[0]) && isFinite(p[1]));
+  if (pts.length < 2) throw new Error('In der Datei ist kein Weg enthalten.');
+  const n = doc.getElementsByTagNameNS('*', 'name')[0];
+  return { name: n ? n.textContent.trim() : 'Route', pts };
+}
+
+function buildRoute(r){
+  const [lat0, lon0] = r.pts[0], kx = EARTH * rad * Math.cos(lat0 * rad), ky = EARTH * rad;
+  const hasEle = r.pts.every(p => typeof p[2] === 'number' && isFinite(p[2]));
+  const toXY = (lat, lon) => [(lon - lon0) * kx, (lat - lat0) * ky];
+  const pts = []; let s = 0;
+  for (const p of r.pts){
+    const [x, y] = toXY(p[0], p[1]), z = hasEle ? p[2] : 0, a = pts[pts.length - 1];
+    if (!a){ pts.push({ x, y, z, s }); continue; }
+    const d = Math.hypot(x - a.x, y - a.y);
+    if (d < .5) continue;
+    const n = Math.ceil(d / 10), ax = a.x, ay = a.y, az = a.z;   // höchstens 10 m pro Teilstück
+    for (let i = 1; i <= n; i++){
+      const t = i / n;
+      pts.push({ x: ax + (x - ax) * t, y: ay + (y - ay) * t, z: az + (z - az) * t, s: s + d * t });
+    }
+    s += d;
+  }
+  if (pts.length < 2) throw new Error('Die Route ist zu kurz.');
+  return { name: r.name, pts, hasEle, toXY, len: s };
+}
+
+function useRoute(r, save){
+  route = buildRoute(r); raw = r; near = null;
+  if (save) store.set('wegblick-route', JSON.stringify(r));
+  $('info').textContent = `${r.name}: ${fmt(route.len)}` + (route.hasEle ? '' : '. Ohne Höhenangaben, die Linie wird flach gezeichnet.');
+  $('info').hidden = $('go').hidden = $('rev').hidden = false;
+  $('pickText').textContent = 'Andere GPX-Datei wählen';
+}
+const warn = t => { $('warn').textContent = t; $('warn').hidden = !t; };
+
+// Nächster Punkt der Route. Bleibt bei Rundwegen möglichst auf dem aktuellen Abschnitt.
+let near = null;
+function findNear(px, py){
+  const P = route.pts;
+  const scan = (from, to) => {
+    let best = { d: Infinity };
+    for (let i = Math.max(0, from); i < Math.min(P.length - 1, to); i++){
+      const a = P[i], b = P[i + 1], dx = b.x - a.x, dy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((px - a.x) * dx + (py - a.y) * dy) / (dx * dx + dy * dy || 1)));
+      const x = a.x + dx * t, y = a.y + dy * t, d = Math.hypot(px - x, py - y);
+      if (d < best.d) best = { d, i, x, y, z: a.z + (b.z - a.z) * t, s: a.s + (b.s - a.s) * t };
+    }
+    return best;
+  };
+  if (near){ const l = scan(near.i - 30, near.i + 60); if (l.d < 40) return l; }
+  return scan(0, P.length);
+}
+function pointAt(s){
+  const P = route.pts; let lo = 0, hi = P.length - 1;
+  while (lo < hi){ const m = (lo + hi) >> 1; if (P[m].s < s) lo = m + 1; else hi = m; }
+  const b = P[lo], a = P[Math.max(0, lo - 1)], t = b.s > a.s ? Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s))) : 0;
+  return { x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t, z: a.z + (b.z-a.z)*t, s };
+}
+
+/* ---------- Standort ---------- */
+let fix = null, pos = null, eyeZ = null, altBias = null, watchId = null, gpsError = '';
+
+function onFix(g){
+  gpsError = ''; fix = g.coords; fix.t = Date.now();
+  if (testMode && !route) return makeTest();
+  if (route) updatePos();
+}
+function updatePos(){
+  const [x, y] = route.toXY(fix.latitude, fix.longitude);
+  if (!pos) pos = { x, y };
+  else {
+    const d = Math.hypot(x - pos.x, y - pos.y), k = Math.min(1, Math.max(.15, d / Math.max(5, fix.accuracy)));
+    pos.x += (x - pos.x) * k; pos.y += (y - pos.y) * k;
+  }
+  near = findNear(pos.x, pos.y);
+  // Auf dem Weg gilt die Höhe aus der GPX-Datei. Abseits zählt die GPS-Höhe, korrigiert um den zuletzt gemessenen Versatz.
+  const alt = typeof fix.altitude === 'number' && isFinite(fix.altitude) ? fix.altitude : null;
+  let z = near.z + EYE;
+  if (route.hasEle && alt !== null){
+    if (near.d < 60) altBias = z - alt; else z = alt + (altBias || 0);
+  }
+  eyeZ = eyeZ === null ? z : eyeZ + (z - eyeZ) * .3;
+}
+function onFixError(e){
+  gpsError = e.code === 1 ? 'Kein Zugriff auf den Standort. Erlaube ihn unter Einstellungen → Datenschutz → Ortungsdienste → Safari-Websites.'
+                          : 'Noch kein GPS-Signal. Geh ins Freie, weg von Gebäuden.';
+}
+function makeTest(){
+  if (!fix || !R || off === null) return;
+  const az = (viewAzimuth() + off) * rad, pts = [];
+  const kx = EARTH * rad * Math.cos(fix.latitude * rad), ky = EARTH * rad;
+  for (let d = 4; d <= 300; d += 8){
+    const side = 5 * Math.sin((d - 4) / 45);
+    const e = Math.sin(az) * d + Math.cos(az) * side, n = Math.cos(az) * d - Math.sin(az) * side;
+    pts.push([fix.latitude + n / ky, fix.longitude + e / kx, NaN]);
+  }
+  route = buildRoute({ name: 'Testlinie', pts }); near = null; pos = null; updatePos();
+}
+
+/* ---------- Ausrichtung ---------- */
+// R dreht Gerätekoordinaten in Ost/Nord/Oben (W3C: Z-X'-Y''). off = Kompass minus Kreisel.
+let R = null, off = null, locked = false, absolute = false, compassAcc = null, lastOri = 0;
+
+function matrix(a, b, g){
+  const cA = Math.cos(a*rad), sA = Math.sin(a*rad), cB = Math.cos(b*rad), sB = Math.sin(b*rad), cG = Math.cos(g*rad), sG = Math.sin(g*rad);
+  return [cA*cG - sA*sB*sG, -cB*sA, cG*sA*sB + cA*sG,
+          cG*sA + cA*sB*sG,  cA*cB, sA*sG - cA*cG*sB,
+          -cB*sG, sB, cB*cG];
+}
+// Blickrichtung aus Oberkante plus Kamerarichtung: stabil vom flachen bis zum aufrechten Halten
+const viewAzimuth = () => Math.atan2(R[1] - R[2], R[4] - R[5]) / rad;
+
+// Grobe Missweisung für Mitteleuropa und Spanien (etwa 1° genau), sonst 0
+function declination(){
+  if (!fix) return 0;
+  const { latitude: la, longitude: lo } = fix;
+  return la > 35 && la < 60 && lo > -12 && lo < 25 ? 1.3 + .29 * lo : 0;
+}
+function onOrient(e){
+  if (e.alpha === null || e.beta === null) return;
+  if (e.type === 'deviceorientationabsolute') absolute = true;
+  else if (absolute) return;
+  R = matrix(e.alpha, e.beta, e.gamma); lastOri = Date.now();
+  let head = null;
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0 && e.webkitCompassAccuracy !== -1){
+    head = e.webkitCompassHeading; compassAcc = e.webkitCompassAccuracy;
+  } else if (absolute || e.absolute) head = viewAzimuth();
+  if (head !== null && !locked && Math.abs(R[6]) < .5){      // nur ungefähr hochkant messen
+    const want = wrap(head + declination() - viewAzimuth());
+    off = off === null ? want : wrap(off + wrap(want - off) * .03);
+  }
+  if (testMode && !route) makeTest();
+}
+
+/* ---------- Kamera und Start ---------- */
+let stream = null, camError = '', oriError = '', running = false, wake = null, startedAt = 0;
+
+async function start(){
+  if (!window.isSecureContext) return warn('Die Seite muss über eine https-Adresse geöffnet werden. Sonst sperrt das iPhone Kamera, Standort und Kompass.');
+  warn(''); camError = oriError = gpsError = '';
+  pos = near = eyeZ = altBias = off = R = null; locked = false; drop = 0; startedAt = Date.now();
+  // iOS erlaubt diese Frage nur direkt nach einem Tippen, deshalb zuerst
+  try {
+    if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission &&
+        await DeviceOrientationEvent.requestPermission() !== 'granted')
+      oriError = 'Kein Zugriff auf Bewegung und Ausrichtung. Schließe den Tab, öffne die Seite neu und tippe auf „Erlauben“.';
+  } catch { oriError = 'Bewegungssensoren sind hier gesperrt. Öffne die Seite direkt in Safari.'; }
+  addEventListener('deviceorientationabsolute', onOrient);
+  addEventListener('deviceorientation', onOrient);
+  $('home').hidden = true; $('ar').hidden = false; running = true; frame();
+  await openCam();
+  if (!running) return closeCam();
+  if (navigator.geolocation) watchId = navigator.geolocation.watchPosition(onFix, onFixError, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 });
+  else gpsError = 'Dieser Browser liefert keinen Standort.';
+  keepAwake();
+}
+async function openCam(){
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    $('cam').srcObject = stream; await $('cam').play().catch(() => {}); camError = '';
+  } catch (e) {
+    camError = e.name === 'NotAllowedError' ? 'Kein Zugriff auf die Kamera. Erlaube ihn in Safari über das Seitenmenü links in der Adresszeile → Website-Einstellungen.' : 'Die Kamera lässt sich nicht öffnen. Schließe andere Apps, die sie benutzen.';
+  }
+}
+function closeCam(){ if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; $('cam').srcObject = null; }
+async function keepAwake(){ try { wake = await navigator.wakeLock.request('screen'); } catch {} }
+function stop(){
+  running = false; closeCam();
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = null; if (wake) wake.release().catch(() => {}); wake = null;
+  removeEventListener('deviceorientationabsolute', onOrient); removeEventListener('deviceorientation', onOrient);
+  $('ar').hidden = true; $('home').hidden = false; $('set').hidden = true; $('msg').hidden = false;
+  if (testMode){ testMode = false; route = raw ? buildRoute(raw) : null; }
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !running) return;
+  keepAwake();
+  if (!stream || stream.getVideoTracks()[0].readyState === 'ended') await openCam(); else $('cam').play().catch(() => {});
+});
+
+/* ---------- Zeichnen ---------- */
+const view = $('view'), c = view.getContext('2d'), radar = $('radar'), rc = radar.getContext('2d');
+const ranges = [300, 1000, 5000, Infinity]; let rangeI = 1, fov = +store.get('wegblick-fov') || 62;
+let W = 0, H = 0, F = 1, screenA = 0;
+const NEAR = 1;
+
+function layout(){
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  if (view.width !== Math.round(W * dpr) || view.height !== Math.round(H * dpr)){ view.width = Math.round(W * dpr); view.height = Math.round(H * dpr); }
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  if (radar.width !== 208) radar.width = radar.height = 208;
+  const vw = $('cam').videoWidth || W, vh = $('cam').videoHeight || H;
+  const long = Math.max(vw, vh) * Math.max(W / vw, H / vh);       // lange Bildkante nach object-fit: cover
+  F = long / 2 / Math.tan(fov * rad / 2);
+  screenA = ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * rad;
+}
+// Weltpunkt → Kamera: x rechts, y oben, w Tiefe
+function toCam(x, y, z){
+  let e = x - pos.x, n = y - pos.y; const u = z - eyeZ - drop, k = off * rad;
+  const e2 = e * Math.cos(k) - n * Math.sin(k), n2 = e * Math.sin(k) + n * Math.cos(k);
+  const dx = R[0]*e2 + R[3]*n2 + R[6]*u, dy = R[1]*e2 + R[4]*n2 + R[7]*u, dz = R[2]*e2 + R[5]*n2 + R[8]*u;
+  const cs = Math.cos(screenA), sn = Math.sin(screenA);
+  return { x: dx*cs - dy*sn, y: dx*sn + dy*cs, w: -dz };
+}
+const toPx = p => ({ x: W/2 + F*p.x/p.w, y: H/2 - F*p.y/p.w, w: p.w });
+const clip = (a, b) => { const t = (NEAR - a.w) / (b.w - a.w); return { x: a.x + (b.x-a.x)*t, y: a.y + (b.y-a.y)*t, w: NEAR }; };
+
+let shown = [], drop = 0;      // drop: Höhenkorrektur von Hand, in Metern (abgesenkt = positiv)
+function drawRoute(){
+  const P = route.pts, max = ranges[rangeI], segs = []; shown = [];
+  let a = null, ai = 0;
+  for (let i = 0; i < P.length; i++){
+    const p = P[i];
+    if (Math.hypot(p.x - pos.x, p.y - pos.y) > max){ a = null; continue; }
+    const b = toCam(p.x, p.y, p.z);
+    if (a && (a.w > NEAR || b.w > NEAR)){
+      const A = toPx(a.w < NEAR ? clip(a, b) : a), B = toPx(b.w < NEAR ? clip(b, a) : b);
+      if (Math.abs(A.x-B.x) + Math.abs(A.y-B.y) < 1.5 && i < P.length - 1 && b.w > NEAR) continue;   // zu klein: mit dem nächsten Stück verbinden
+      const out = (A.x < -99 && B.x < -99) || (A.x > W+99 && B.x > W+99) || (A.y < -99 && B.y < -99) || (A.y > H+99 && B.y > H+99);
+      if (!out){
+        segs.push({ A, B, d: A.w + B.w, done: P[ai].s < near.s - 5 });
+        shown.push(A, B);
+      }
+    }
+    a = b; ai = i;
+  }
+  segs.sort((p, q) => q.d - p.d);
+  // Jedes Stück wird nach vorn breiter (0,5 m auf dem Boden), mit runden Enden
+  const half = p => Math.max(1.8, Math.min(20, F * .25 / p.w));
+  for (const pass of [0, 1]) for (const { A, B, done } of segs){
+    const L = Math.hypot(B.x-A.x, B.y-A.y) || 1, nx = -(B.y-A.y)/L, ny = (B.x-A.x)/L, a = half(A) + (pass ? 0 : 2), b = half(B) + (pass ? 0 : 2);
+    c.fillStyle = pass ? (done ? '#9aa5a9' : '#ff1f8f') : '#fff';
+    c.beginPath(); c.moveTo(A.x+nx*a, A.y+ny*a); c.lineTo(B.x+nx*b, B.y+ny*b); c.lineTo(B.x-nx*b, B.y-ny*b); c.lineTo(A.x-nx*a, A.y-ny*a); c.fill();
+    c.beginPath(); c.arc(A.x, A.y, a, 0, 7); c.fill(); c.beginPath(); c.arc(B.x, B.y, b, 0, 7); c.fill();
+  }
+  // Pfeile in Laufrichtung auf den nächsten 150 m
+  c.fillStyle = '#fff';
+  for (let s = Math.ceil((near.s + 4) / 15) * 15; s < Math.min(route.len - 3, near.s + 150); s += 15){
+    const p = pointAt(s), q = pointAt(s + 3), r = pointAt(s - 3), L = Math.hypot(q.x-r.x, q.y-r.y);
+    if (!L) continue;
+    const ux = (q.x-r.x)/L, uy = (q.y-r.y)/L;
+    const tri = [[.8,0],[-.6,.17],[-.6,-.17]].map(([f, g]) => toCam(p.x + ux*f - uy*g, p.y + uy*f + ux*g, p.z));
+    if (tri.some(t => t.w < NEAR + .5)) continue;
+    c.beginPath(); tri.map(toPx).forEach((t, i) => i ? c.lineTo(t.x, t.y) : c.moveTo(t.x, t.y)); c.fill();
+  }
+}
+// Pfeil am Bildrand, wenn der Weg nicht im Bild ist
+function drawHint(){
+  const t = near.d > 15 ? near : pointAt(Math.min(route.len, near.s + 30));
+  const p = toCam(t.x, t.y, t.z);
+  if (p.w > NEAR){ const q = toPx(p); if (q.x > 0 && q.x < W && q.y > 0 && q.y < H) return; }
+  // liegt das Ziel im Bildwinkel, aber darunter, zeigt der Pfeil nach unten
+  const side = p.w > NEAR && Math.abs(F * p.x / p.w) < W / 2 ? 0 : Math.sign(p.x) || 1;
+  const x = side ? (side > 0 ? W - 44 : 44) : W / 2, y = side ? H / 2 : (p.y < 0 ? H - 190 : 170);
+  c.save(); c.translate(x, y); c.fillStyle = '#ff1f8f'; c.strokeStyle = '#fff'; c.lineWidth = 3;
+  c.beginPath(); c.arc(0, 0, 28, 0, 7); c.fill(); c.stroke();
+  c.rotate(side ? (side > 0 ? 0 : Math.PI) : (p.y < 0 ? Math.PI/2 : -Math.PI/2));
+  c.fillStyle = '#fff'; c.beginPath(); c.moveTo(15, 0); c.lineTo(-8, 12); c.lineTo(-8, -12); c.fill(); c.restore();
+}
+function drawRadar(){
+  rc.setTransform(2, 0, 0, 2, 104, 104); rc.clearRect(-52, -52, 104, 104);
+  const reach = Math.max(100, near.d * 1.4), k = 48 / reach, az = (viewAzimuth() + off) * rad + screenA;
+  rc.save(); rc.beginPath(); rc.arc(0, 0, 51, 0, 7); rc.fillStyle = '#0c2027d9'; rc.fill(); rc.clip();
+  rc.fillStyle = '#ffffff30'; rc.beginPath(); rc.moveTo(0, 0); rc.arc(0, 0, 60, -Math.PI/2 - .42, -Math.PI/2 + .42); rc.fill();
+  rc.rotate(-az); rc.strokeStyle = '#ff1f8f'; rc.lineWidth = 3.5; rc.lineJoin = 'round'; rc.beginPath();
+  let pen = false;
+  for (const p of route.pts){
+    const x = (p.x - pos.x) * k, y = -(p.y - pos.y) * k;
+    if (Math.abs(x) > 90 || Math.abs(y) > 90){ pen = false; continue; }
+    pen ? rc.lineTo(x, y) : rc.moveTo(x, y); pen = true;
+  }
+  rc.stroke(); rc.fillStyle = '#fff'; rc.font = '700 13px system-ui'; rc.textAlign = 'center'; rc.textBaseline = 'middle';
+  rc.save(); rc.translate(0, -42); rc.rotate(az); rc.fillText('N', 0, 0); rc.restore(); rc.restore();
+  rc.beginPath(); rc.arc(0, 0, 4.5, 0, 7); rc.fillStyle = '#fff'; rc.fill();
+}
+let lastText = '';
+function status(){
+  const m = [camError, R ? '' : oriError, gpsError], waited = Date.now() - startedAt > 6000;
+  if (!oriError && waited && !R) m.push('Es kommen keine Sensordaten an. Öffne die Seite auf dem iPhone direkt in Safari.');
+  else if (!oriError && waited && off === null) m.push('Warte auf den Kompass. Halte das Handy hochkant und beweg es in einer liegenden Acht.');
+  if (fix && fix.accuracy > 25) m.push(`GPS noch ungenau (±${Math.round(fix.accuracy)} m). Warte einen Moment unter freiem Himmel.`);
+  if (compassAcc !== null && compassAcc > 25 && !locked) m.push('Kompass ungenau. Beweg das Handy in einer liegenden Acht.');
+  const list = m.filter(Boolean);
+  if (list.join() !== lastText){ lastText = list.join(); $('msg').replaceChildren(...list.map(t => { const d = document.createElement('div'); d.textContent = t; return d; })); }
+  if (route && near){
+    $('big').textContent = near.d > Math.max(15, fix.accuracy) ? fmt(near.d) + ' bis zum Weg' : 'Auf dem Weg';
+    $('sub').textContent = `noch ${fmt(route.len - near.s)} · GPS ±${Math.round(fix.accuracy)} m` + (locked ? ' · von Hand ausgerichtet' : '');
+  } else { $('big').textContent = fix ? 'Suche Richtung …' : 'Suche Standort …'; $('sub').textContent = ''; }
+}
+function frame(){
+  if (!running) return;
+  requestAnimationFrame(frame);
+  layout(); status();
+  if (route && pos && near && R && off !== null){ drawRoute(); drawHint(); drawRadar(); }
+}
+
+/* ---------- Von Hand ausrichten ---------- */
+let drag = null;
+view.addEventListener('pointerdown', e => {
+  if (off === null || !shown.length) return;
+  let best = Infinity, w = 50;                      // Tiefe des angefassten Linienstücks
+  for (const p of shown){ const d = Math.hypot(p.x - e.clientX, p.y - e.clientY); if (d < best){ best = d; w = p.w; } }
+  drag = { x: e.clientX, y: e.clientY, w }; view.setPointerCapture(e.pointerId);
+});
+view.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!locked && Math.hypot(dx, dy) < 8) return;    // kurzes Antippen ändert nichts
+  locked = true; drag.x = e.clientX; drag.y = e.clientY;
+  off = wrap(off - Math.atan(dx / F) / rad);
+  drop += dy * drag.w / F;
+});
+for (const t of ['pointerup', 'pointercancel']) view.addEventListener(t, () => { drag = null; });
+
+/* ---------- Bedienung ---------- */
+const showRange = () => $('range').textContent = ranges[rangeI] === Infinity ? 'Sicht: alles' : 'Sicht: ' + fmt(ranges[rangeI]).replace(',0', '');
+const showFov = () => { $('fov').value = fov; $('fovText').textContent = fov + '°'; };
+showRange(); showFov();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { useRoute(parseGpx(await f.text()), true); warn(''); } catch (x) { warn(x.message); }
+  e.target.value = '';
+};
+$('go').onclick = start;
+$('test').onclick = () => { testMode = true; route = null; start().then(() => { if (!running){ testMode = false; route = raw ? buildRoute(raw) : null; } }); };
+$('rev').onclick = () => { useRoute({ name: raw.name, pts: raw.pts.slice().reverse() }, true); $('info').textContent += ' (Richtung umgekehrt)'; };
+$('back').onclick = stop;
+$('range').onclick = () => { rangeI = (rangeI + 1) % ranges.length; showRange(); };
+$('north').onclick = () => { locked = false; off = null; drop = 0; };
+$('opt').onclick = () => { $('set').hidden = !$('set').hidden; $('msg').hidden = !$('set').hidden; };
+$('fov').oninput = e => { fov = +e.target.value; store.set('wegblick-fov', fov); showFov(); };
+
+try { const s = JSON.parse(store.get('wegblick-route')); if (s) useRoute(s, false); } catch {}
+if (!window.isSecureContext) warn('Diese Seite läuft gerade ohne https. Kamera, Standort und Kompass funktionieren erst, wenn sie auf einer https-Adresse liegt.');
+}
+</script>
+</body>
+</html>
